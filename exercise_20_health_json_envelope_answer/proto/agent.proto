@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package exercise.agent.v1;
+
+message HealthRequest {}
+message HealthResponse { string status = 1; }
+message AgentRequest {
+  string user_id = 1;
+  string session_id = 2;
+  string user_input = 3;
+}
+message AgentResponse {
+  bool success = 1;
+  string output = 2;
+  string error_code = 3;
+  string error_message = 4;
+}
+
+service AgentService {
+  rpc HealthCheck(HealthRequest) returns (HealthResponse);
+  rpc GeneralAgentCall(AgentRequest) returns (AgentResponse);
+}
