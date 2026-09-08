@@ -34,6 +34,51 @@ if __name__ == "__main__":
     print(f"执行结果: {result}")
 ```
 
+### `asyncio.get_running_loop()`【补充】
+
+* **语法**：`loop = asyncio.get_running_loop()`
+* **含义**：获取**当前线程正在运行的事件循环**对象，是协程内部拿到 loop 的现代标准方式。若当前线程没有正在运行的循环，直接抛出 `RuntimeError: no running event loop`，**绝不隐式新建**。
+* **与旧 API `asyncio.get_event_loop()` 的区别（为什么必须换掉旧写法）**：
+  * 旧写法在主线程从未设置过循环时会**隐式创建一个未启动的新循环**并返回：轻则泄漏资源（`ResourceWarning: unclosed event loop`，默认被警告过滤器吞掉，需 `-W default` 或 `-X dev` 才保证可见），Python 3.12 起此路径还会先发出 `DeprecationWarning`；而一旦当前循环被清空（`asyncio.run()` 退出时会执行 `set_event_loop(None)`），它又变成直接抛 `RuntimeError`——同一个 API 两种结局，行为取决于调用历史，极难排查。Python 3.14 起统一为：无当前循环直接抛 `RuntimeError`。
+  * 新写法「有则返回、无则报错」，行为完全确定。新代码一律用它；程序最外层入口仍然交给 `asyncio.run()`。
+* **工程规则**：
+  * 只能在协程内部或被循环调度的回调中调用；模块顶层调用必抛 `RuntimeError`。
+  * 事件循环是**线程绑定**的：只有运行它的那个线程能拿到。在 `to_thread` 的工作线程里调用同样会报错；跨线程协作应事先把 loop 传出去，用 `asyncio.run_coroutine_threadsafe(coro, loop)` 把任务投递回主循环。
+  * 不要把 loop 缓存到全局长期使用——`asyncio.run()` 每次都会创建并销毁新循环，缓存的旧循环是已关闭的死对象。
+  * 类型标注：函数签名中接收 loop 的参数标注为 `asyncio.AbstractEventLoop`（`get_running_loop()` 的返回类型就是它）。
+
+```python
+import asyncio
+
+
+def sync_compute(n: int) -> int:
+    return sum(i * i for i in range(n))  # 同步计算（量极小仅作演示；真正的大计算应改用进程池，见 §5）
+
+
+async def main():
+    # 协程内部：拿到当前线程正在运行的事件循环
+    # （若在模块顶层调用，会直接抛 RuntimeError: no running event loop）
+    loop = asyncio.get_running_loop()
+
+    # 用途一：loop.time() —— 循环自带的单调时钟，用于精确计时
+    start = loop.time()
+    await asyncio.sleep(0.1)
+    print(f"计时: {loop.time() - start:.2f}s")
+
+    # 用途二：loop.call_later() —— 0.5 秒后由事件循环执行一次回调
+    loop.call_later(0.5, lambda: print("call_later: 定时回调触发"))
+
+    # 用途三：loop.run_in_executor() —— 把同步函数交给线程池执行
+    # （asyncio.to_thread() 的底层就是它；None 表示使用默认线程池）
+    result = await loop.run_in_executor(None, sync_compute, 100_000)
+    print(f"线程池计算结果: {result}")
+
+    await asyncio.sleep(0.6)  # 等 call_later 到点触发，否则回调还没跑程序就退出了
+
+
+asyncio.run(main())
+```
+
 ---
 
 ## 2. 任务并发与调度
@@ -76,6 +121,64 @@ asyncio.run(main())
 ```
 
 > **避坑要点**：Python 的垃圾回收机制（GC）可能会回收未被引用的 Task。如果创建的任务不打算立即 `await`（例如纯后台运行），务必将其保存在全局集合中，防止任务执行到一半被 GC 强行回收销毁。
+
+### Task 终态查询与完成回调【补充】
+
+* **语法**：`task.done()`、`task.result()`、`task.exception()`、`task.cancelled()`、`task.add_done_callback(cb)`；`asyncio.current_task()`、`asyncio.all_tasks()`
+* **含义**：`create_task` 返回的 `Task` 不只是「等结果用的句柄」，它自带一整套终态查询与回调工具，是构建**后台任务登记表**的标准零件（本项目练习 13 的后台任务表、练习 51 的活动任务登记用的正是这套工具）：
+  * `done()`：任务是否已结束（成功、失败、取消都算结束）。
+  * `result()`：取返回值。未结束时调用抛 `InvalidStateError`；已取消抛 `CancelledError`；任务失败则**重抛原异常**。
+  * `exception()`：取异常对象（未结束同样抛 `InvalidStateError`），成功时返回 `None`（对已取消的任务调用会抛 `CancelledError`）。
+  * `cancelled()`：是否因取消而结束（失败不算取消）。
+  * `add_done_callback(cb)`：任务到达终态时由事件循环调用 `cb(task)`。回调必须是**同步函数**，写成 `async def` 不会真正执行，只会留下一句 `RuntimeWarning: coroutine ... was never awaited`。
+* **与 §6「异常无人认领」的关系**：调用 `result()` 或 `exception()` 都算「认领」了异常，会抑制 `Task exception was never retrieved` 警告——这正是后台任务登记表在完成回调里安全地读 `exception()`/`result()` 而无需 await 的原因。
+* **`asyncio.current_task()`**：返回当前正在执行的协程对应的 Task（若当前不在任何 Task 中则返回 `None`）。典型用途：常驻服务把自己的 Task 登记进活动集合，供优雅停机时统一 `cancel()`。
+* **`asyncio.all_tasks()`**：返回当前循环中所有未完成 Task 的快照。
+* **类型标注**：`Task` 支持泛型，如 `asyncio.Task[str]`、`dict[str, asyncio.Task[str]]`。
+
+```python
+import asyncio
+
+
+async def work(delay: float, fail: bool = False) -> str:
+    await asyncio.sleep(delay)
+    if fail:
+        raise RuntimeError("工作失败")
+    return "done"
+
+
+def on_done(task: asyncio.Task[str]) -> None:
+    # 终态回调：必须是同步函数（写成 async def 不会真正执行）
+    if task.cancelled():
+        print(f"[{task.get_name()}] 被取消")
+    elif task.exception() is not None:      # exception()：成功时返回 None
+        print(f"[{task.get_name()}] 失败: {task.exception()!r}")
+    else:
+        print(f"[{task.get_name()}] 成功: {task.result()}")
+
+
+async def main():
+    ok = asyncio.create_task(work(0.2), name="ok-job")
+    bad = asyncio.create_task(work(0.1, fail=True), name="bad-job")
+    ok.add_done_callback(on_done)           # 成功/失败/取消都会触发
+    bad.add_done_callback(on_done)
+
+    me = asyncio.current_task()             # main 自己也被包装成了 Task
+    print(f"当前任务名: {me.get_name()}")
+    print(f"未完成任务数: {len(asyncio.all_tasks())}")   # main + 两个 job
+
+    await asyncio.gather(ok, bad, return_exceptions=True)  # 只等终态，不向上抛
+
+    print(f"ok-job 结束了吗: {ok.done()}")                # True
+    print(f"bad-job 是被取消的吗: {bad.cancelled()}")     # False：是失败，不是取消
+    try:
+        bad.result()                        # 对失败任务调 result() 会重抛原异常
+    except RuntimeError as e:
+        print(f"bad.result() 重抛: {e!r}")
+
+
+asyncio.run(main())
+```
 
 ### `asyncio.gather(*aws, return_exceptions=False)`
 
@@ -514,7 +617,7 @@ async def boom():
 async def main():
     t = asyncio.create_task(boom())
     # 错误示范：不保存引用也不 await ——
-    #   1) 任务可能被 GC 半路回收；2) 异常只在退出时打一条警告，极易漏掉。
+    #   1) 任务可能被 GC 半路回收；2) 异常要等 Task 被 GC 时才打一条警告（无引用时可能在运行途中），极易漏掉。
 
     # 正确做法：最终 await 它，让异常及时暴露
     try:
@@ -533,7 +636,10 @@ asyncio.run(main())
 | API / 方法 | 核心职责 | 是否阻塞事件循环 | 典型工程用途 |
 | --- | --- | --- | --- |
 | `asyncio.run()` | 启动/清理整个事件循环 | 阻塞主线程直到结束 | 程序最外层入口，全局唯一 |
+| `asyncio.get_running_loop()` | 获取当前线程运行中的循环 | 否（立即返回 loop） | 协程内拿 loop 做定时回调、线程池调度 |
 | `asyncio.create_task()` | 投递协程进事件循环 | 否（立即返回 Task） | 后台独立任务（保存引用并最终 await） |
+| `task.done()/result()/exception()` 等 | 查询任务终态、挂完成回调 | 否（立即返回） | 后台任务登记表、结果查询 |
+| `asyncio.current_task()` / `all_tasks()` | 获取当前任务 / 全部未完成任务 | 否（立即返回） | 服务登记自身任务、优雅停机统一取消 |
 | `asyncio.gather()` | 按入参顺序收集并发结果 | 否（内部异步并发） | 批量发起请求聚合返回值 |
 | `asyncio.TaskGroup()` | 结构化并发管理（3.11+） | 否（退出上下文时等待） | 生产级高可靠任务管理首选 |
 | `asyncio.as_completed()` | 谁先完成先产出谁 | 否 | 流式更新、多节点选优 |
@@ -553,9 +659,10 @@ asyncio.run(main())
 ## 现代写法速记
 
 1. 入口只写一个 `asyncio.run()`，绝不在已运行循环的上下文中嵌套调用。
-2. 并发默认 `TaskGroup`；按序收集结果或容忍部分失败用 `gather(return_exceptions=True)`；后台独立任务用 `create_task`；流式消费用 `as_completed`。
-3. 超时默认 `async with asyncio.timeout(...)`，`wait_for` 仅用于兼容 Python 3.10 及更早版本。
-4. 多任务并发失败用 `except*` 拆解 `ExceptionGroup`。
-5. 异步代码里永远不写 `time.sleep()`；I/O 型同步阻塞交给 `asyncio.to_thread()`，CPU 密集型计算改用进程池。
-6. 捕获 `CancelledError` 只为做清理，清理完必须 `raise` 回去；兜底清理放 `finally`。
-7. 任何 `create_task` 出来的任务都必须被最终 `await`（或交给 TaskGroup），杜绝无人认领的异常与被 GC 回收的孤儿任务。
+2. 需要当前循环对象时用 `asyncio.get_running_loop()`；不要用会隐式新建循环的旧 `get_event_loop()`（3.12 起发弃用警告，3.14 起直接报错）。
+3. 并发默认 `TaskGroup`；按序收集结果或容忍部分失败用 `gather(return_exceptions=True)`；后台独立任务用 `create_task`；流式消费用 `as_completed`。
+4. 超时默认 `async with asyncio.timeout(...)`，`wait_for` 仅用于兼容 Python 3.10 及更早版本。
+5. 多任务并发失败用 `except*` 拆解 `ExceptionGroup`。
+6. 异步代码里永远不写 `time.sleep()`；I/O 型同步阻塞交给 `asyncio.to_thread()`，CPU 密集型计算改用进程池。
+7. 捕获 `CancelledError` 只为做清理，清理完必须 `raise` 回去；兜底清理放 `finally`。
+8. 任何 `create_task` 出来的任务都必须被最终 `await`（或交给 TaskGroup），杜绝无人认领的异常与被 GC 回收的孤儿任务。
