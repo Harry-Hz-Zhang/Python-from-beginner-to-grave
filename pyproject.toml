@@ -1,7 +1,7 @@
 [project]
-name = "python-agent-engineering-exercises"
+name = "python-agent-learning-notes"
 version = "0.1.0"
-description = "面向 Python 工程与大模型 Agent 开发的分层练习题集"
+description = "Python Agent 学习与个人工程实践笔记题集"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -40,12 +40,12 @@ package = false
 addopts = "-ra --strict-config --strict-markers"
 asyncio_mode = "auto"
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "exercises"]
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["exercise_20_health_json_envelope_answer/generated"]
+extend-exclude = ["exercises/exercise_20_health_json_envelope_answer/generated"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF"]

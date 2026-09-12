@@ -9,9 +9,11 @@
 
 ## 仓库结构
 
-- `exercise_01_...` 至 `exercise_50_...`：题目目录。每个目录的 `__init__.py` 顶部包含题面、必须定义的类型/函数、需要掌握的知识点和验收场景。
-- `exercise_*_answer`：对应的独立参考答案工程，用于对照公开 API、职责边界、异常处理和实现思路，不会自动覆盖题目目录中的实现。
-- `README.md`：完整使用说明、50 题目录、阶段划分和统一验收约定。
+- `exercises/`：习题目录，包含 `exercise_01_...` 至 `exercise_51_...`（题面目录，`__init__.py` 顶部含契约）及对应 `exercise_*_answer`（独立参考工程）。
+- `notes/`：用户个人学习笔记与核心知识点梳理专区。
+- `docs/`：项目技术文档、架构设计与外部参考资料。
+- `tests/`：题库完整性与 Smoke 回归测试。
+- `README.md`：完整使用说明、51 题目录、阶段划分和统一验收约定。
 - `pyproject.toml`：Python 3.12 项目配置及 FastAPI、LangChain、LangGraph、数据库、Redis、gRPC、MCP 等依赖。
 
 ## 题目范围

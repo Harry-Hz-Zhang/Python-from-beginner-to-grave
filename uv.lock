@@ -1430,7 +1430,7 @@ wheels = [
 ]
 
 [[package]]
-name = "python-agent-engineering-exercises"
+name = "python-agent-learning-notes"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
