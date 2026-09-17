@@ -1,1 +1,0 @@
-2026-09-17 00:13:34,027 | INFO    | 01_quickstart_init:demo_init:44 - 这是一个通过 agentscope.logger 输出的测试信息，验证日志落地。

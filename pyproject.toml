@@ -5,8 +5,9 @@ description = "Python Agent 学习与个人工程实践笔记题集"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "agentscope>=1.0,<2",
+    "agentscope>=2.0.0,<3",
     "aiosqlite>=0.21,<1",
+    "apscheduler>=3.10,<4",
     "django>=5.2,<6",
     "fastapi>=0.116,<1",
     "grpcio>=1.75,<2",

@@ -1,388 +1,534 @@
-# AgentScope 核心架构与多智能体工程实战全景学习指南
+# AgentScope 2.0 核心架构与生产级智能体工程实战全景学习指南
 
-> 本指南针对阿里巴巴开源的新一代多智能体协同开发框架 **AgentScope**，结合其官方架构设计、源码实现机制及工业级落地最佳实践，系统性规划为 **十大核心章节**。每个章节均细分知识点讲解、底层机制剖析、学习进阶目标及后续配套实战代码蓝图，供分阶段深度钻研。
+> 本指南针对阿里巴巴开源的面向生产级（Production-Ready）新一代多智能体框架 **AgentScope 2.0**，结合其最新官方架构设计（v2.0+）、核心源码抽象及企业级落地最佳实践全面重构。
+> 
+> **AgentScope 2.0 设计哲学**：**“Trust the Model, Not the Orchestration”**（充分发挥大模型的推理与工具调用潜能，摒弃繁复僵化的预设编排控制），全面提供企业级系统安全权限（三层防护体系）、洋葱模型中间件、沙箱隔离工作空间、Agent Team 团队协作、A2A 跨智能体互通协议、全双工实时语音智能体以及原生 FastAPI 智能体服务（Agent Service）。
+>
+> ⚠️ **关于 1.x 版本的重大破损更新说明（Breaking Changes）**：
+> AgentScope 2.0 并非 1.x 的平滑升级，而是核心底座的彻底重构。原 1.x 中基于单例的 `agentscope.init()`、旧版 `ModelWrapper` 字典配置、`ServiceToolkit` / `ServiceResponse`、硬编码控制流 `msghub` 与 `SequentialPipeline`、简单继承体系 `DialogAgent` / `DictDialogAgent`、基于 gRPC 的 `to_dist()` 等机制均已被淘汰或全面升级。请以本文档的 2.0 最新规范为唯一学习与开发标准。
 
 ---
 
 ## 目录索引 (Table of Contents)
 
-- 🚀 **[第一章：AgentScope 架构认知与环境起步](chapter01_architecture_and_init/README.md)**
-- 🤖 **[第二章：统一模型抽象层与适配调度 (ModelWrapper)](chapter02_model_wrapper/README.md)**
-- ✉️ **[第三章：核心通信基石——消息系统与状态载体 (Message System)](chapter03_message_system/README.md)**
-- 🎭 **[第四章：智能体核心抽象与内置角色剖析 (AgentBase & Built-ins)](chapter04_agent_and_roles/README.md)**
-- ⛓️ **[第五章：工作流编排与流水线语法糖 (Pipeline & Workflows)](chapter05_pipeline_workflow/README.md)**
-- 📢 **[第六章：群聊中枢与多智能体广播拓扑 (MsgHub & Multi-Agent)](chapter06_msghub_multiagent/README.md)**
-- 🛠️ **[第七章：工具生态与服务套件 (ServiceToolkit & Tool Calling)](chapter07_tools_and_react/README.md)**
-- 🧠 **[第八章：记忆架构与跨会话状态沉淀 (Memory & Context Management)](chapter08_memory_and_session/README.md)**
-- 🌐 **[第九章：分布式运行时与跨节点协同 (Distributed Multi-Agent & RPC)](chapter09_distributed_rpc/README.md)**
-- 🏭 **[第十章：工程落地、可视化可观测性与安全沙箱 (Studio & Production)](chapter10_studio_and_production/README.md)**
+- 🚀 **[第一章：AgentScope 2.0 架构演变、设计哲学与极速起步](#第一章agentscope-20-架构演变设计哲学与极速起步)**
+- 🤖 **[第二章：统一模型层与凭据管理体系 (Model & Credential)](#第二章统一模型层与凭据管理体系-model--credential)**
+- ✉️ **[第三章：块化消息体系与类型化事件总线 (Message Blocks & Event System)](#第三章块化消息体系与类型化事件总线-message-blocks--event-system)**
+- 🎭 **[第四章：统一智能体基石与前沿角色 (Agent, Realtime & A2A)](#第四章统一智能体基石与前沿角色-agent-realtime--a2a)**
+- 🛠️ **[第五章：现代工具系统、MCP 与技能生态 (Toolkit, Builtins, MCP & Skills)](#第五章现代工具系统mcp-与技能生态-toolkit-builtins-mcp--skills)**
+- 📦 **[第六章：工作空间与安全沙箱执行隔离 (Workspace & Sandboxing)](#第六章工作空间与安全沙箱执行隔离-workspace--sandboxing)**
+- 🛡️ **[第七章：系统级安全权限与人机协同 (Permission System & HITL)](#第七章系统级安全权限与人机协同-permission-system--hitl)**
+- 🧅 **[第八章：洋葱模型中间件栈与可观测性 (Composable Middleware Architecture)](#第八章洋葱模型中间件栈与可观测性-composable-middleware-architecture)**
+- 🧠 **[第九章：记忆体系、上下文自适应治理与原生 RAG (Memory, Context & RAG)](#第九章记忆体系上下文自适应治理与原生-rag-memory-context--rag)**
+- 🤝 **[第十章：多智能体协同新范式 (Agent Team, SOP & GoalPipeline)](#第十章多智能体协同新范式-agent-team-sop--goalpipeline)**
+- 🏭 **[第十一章：企业级智能体服务与生产部署 (Agent Service, Channels & Web UI)](#第十一章企业级智能体服务与生产部署-agent-service-channels--web-ui)**
+- 🎯 **[学习与实践路线建议表 (Roadmap)](#学习与实践路线建议表-roadmap)**
+- ⚙️ **[附录：本工程开发环境与依赖升级指引](#附录本工程开发环境与依赖升级指引)**
 
 ---
 
-## 第一章：AgentScope 架构认知与环境起步
+## 第一章：AgentScope 2.0 架构演变、设计哲学与极速起步
 
-### 1.1 诞生背景与设计哲学
-- **多智能体工程落地痛点**：传统 Agent 开发面临状态管理失控、复杂网络通信混乱、调试可观测性差、容错能力薄弱等工程难题。
-- **纯 Pythonic 编程体验**：与 LangGraph 或 AutoGen 强依赖图定义或外部控制流不同，AgentScope 强调像写原生 Python 代码一样组织多智能体协同逻辑（Native Python Control Flow）。
-- **Actor 并发通信模型**：借鉴分布式系统的 Actor 模型思想，将每个 Agent 视为独立的自主实体，通过标准化的消息传递（Message-Passing）消除隐式状态竞态。
-- **工业级高可靠支持**：内置错误自动重试、大模型 Fallback 降级、结构化验证校验与生产级会话多租户隔离。
+### 1.1 从 1.x 到 2.0：范式转移与核心设计哲学
+- **旧版 1.x 的工程局限与痛点**：
+  - **全局单例绑定**：`agentscope.init()` 单例管理全局配置，在 Web 多租户/多用户并发场景下极易发生状态污染与竞态。
+  - **模型抽象松散**：基于字符串与无校验字典配置，缺乏强类型提示；无法结构化捕获模型思考过程（Reasoning/Thinking）或音频流。
+  - **工具缺乏防护网**：工具直接以宿主进程权限运行，容易造成敏感环境变量泄露（`.env`）或致命系统命令误执行。
+  - **多体拓扑僵化**：过度依赖静态预设的管道（Pipeline）与群聊轮询（`msghub`），限制了大模型的动态规划与自主任务拆解能力。
+- **AgentScope 2.0 的四大核心支柱**：
+  - **Trust the Model, Not the Orchestration**：最大化发挥现代前沿模型推理与 Tool Use 能力，由智能体自主规划多步推理，摆脱繁复束缚。
+  - **Triple-Layer Security（三层安全防护）**：细粒度权限规则（Permission Rules）+ 人机介入确认（HITL）+ 统一隔离沙箱（Workspace）。
+  - **AOP Middleware Ecosystem（可插拔洋葱中间件）**：以切面机制无侵入拦截智能体生命周期，实现预算熔断、追踪、记忆与检索。
+  - **Production-Ready & AaaS（面向生产的 Agent 即服务）**：原生 FastAPI 服务工厂、多租户/多会话隔离、后台任务恢复、多 IM 平台渠道与预构建 Web UI。
 
-### 1.2 系统架构分层解析
-- **核心框架层 (Core Framework)**：
-  - 运行时基础：`AgentBase`、`Msg`、`MsgHub`、`Pipeline`。
-  - 核心外设：`ModelWrapper`（模型接入）、`ServiceToolkit`（工具链）、`Memory`（上下文记忆）。
-- **分布式运行时层 (Distributed Runtime)**：
-  - 基于 gRPC 的透明 RPC 代理，支持智能体无缝跨进程、跨物理节点部署。
-- **交互与可观测层 (AgentScope Studio & UI)**：
-  - 实时 Trace 链路监控、Token 消耗统计、对话重放、Prompt 敏捷调试器。
+### 1.2 系统架构分层全景图
+- **SDK 构建模块层 (Building Blocks)**：
+  - 智能体：`Agent`、`RealtimeAgent`、`A2AAgent`。
+  - 模型与凭据：`ChatModelBase`、`*ChatModel`、`Credential`。
+  - 消息与事件：`Msg` 及其块化载荷 (`ContentBlock`)、统一事件流 (`AgentEvent`)。
+- **环境隔离与安全控制层 (Execution & Security)**：
+  - 工具与技能：`Toolkit`、`ToolBase`、`MCPTool` (`MCPClient`)、`Skill`。
+  - 工作空间沙箱：`LocalWorkspace`、`DockerWorkspace`、`BubblewrapWorkspace`、`E2BWorkspace`、`Offloader`。
+  - 权限治理：`PermissionEngine`、`PermissionRule`、`PermissionContext`。
+- **切面注入与治理层 (Middleware Layer)**：
+  - `MiddlewareBase`：上下文注入、Token 预算控制 (`ReplyBudgetControlMiddleware`)、OpenTelemetry 追踪 (`TracingMiddleware`)、记忆 (`AgenticMemoryMiddleware`)、检索 (`RAGMiddleware`)。
+- **编排与协同层 (Orchestration)**：
+  - 团队派生：Leader-Worker 模式、`SubAgentTemplate`、团队协同工具。
+  - 规范驱动：`GoalPipeline`（目标流水线）、`SOPEngine`（标准作业程序）。
+- **企业服务化层 (Agent Service - AaaS)**：
+  - `create_app` FastAPI 后端、SQL/NoSQL 存储持久化、Background Task Manager、即时通讯渠道（钉钉、飞书、Discord）、Web UI & Terminal Console。
 
 ### 1.3 开发环境配置与依赖管理
-- **Python 版本要求**：Python 3.10 至 3.12 最佳实践。
-- **环境安装矩阵**：
-  - 基础版：`pip install agentscope`
-  - 全量/分布式增强版：`pip install agentscope[dist]`
-  - 开发版安装与源码可编辑模式：`git clone` 与 `pip install -e .`
-- **环境变量与目录约定**：配置 `OPENAI_API_KEY`、`DASHSCOPE_API_KEY` 等全局凭证。
+- **Python 版本底线**：必须使用 **Python 3.11** 或更高版本。
+- **安装矩阵**：
+  - 标准版：`uv pip install agentscope`
+  - 源码可编辑模式：`git clone -b main https://github.com/agentscope-ai/agentscope.git && uv pip install -e .`
+  - 可选扩展：沙箱（Docker / E2B）、向量库（Milvus / Qdrant / ES）、实时语音（DashScope / PyAudio）等。
+- **环境变量与全局规范**：`DASHSCOPE_API_KEY`、`OPENAI_API_KEY` 等安全隔离最佳实践。
 
-### 1.4 全局初始化规范：`agentscope.init()` 深度解析
-- **参数矩阵详解**：
-  - `model_configs`：支持字典对象路径或直接传入 Python Dict，配置全局模型注册表。
-  - `project` 与 `name`：多应用与运行实例命名，用于目录追踪与 Studio 监控归组。
-  - `save_dir` 与 `save_log`：运行日志、对话快照与中间状态存储路径。
-  - `save_api_invoke`：持久化记录每一次 LLM 的真实 Payload 与返回，便于回归与审计。
-  - `studio_url`：绑定本地或远程 AgentScope Studio 监控服务器地址。
-- **初始化状态生命周期**：全局状态单例管理与多实例并发重置机制。
+### 1.4 第一个 2.0 智能体：极速 Hello World
+- **去单例化编程体验**：直接显式实例化 `Agent`、`Model`、`Toolkit`，彻底废弃 `agentscope.init()`。
+- **终端交互控制台**：使用 `launch_console(agent)` 一键启动支持打字机流式输出、工具调用高亮确认、Ctrl+C 优雅中断的终端 UI。
+- **代码结构剖析**：
+  ```python
+  from agentscope.agent import Agent
+  from agentscope.console import launch_console
+  from agentscope.tool import Toolkit, Bash, Read, Write
+  from agentscope.credential import DashScopeCredential
+  from agentscope.model import DashScopeChatModel
+  ```
 
-### 1.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter01_setup/01_quickstart_env.py`
+### 1.5 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter01_setup/01_quickstart_v2.py`
 - **实践任务**：
-  1. 编写包含环境变量加载的自动化检测脚本。
-  2. 实现基于 `agentscope.init()` 的最小健康检查 demo。
-  3. 验证日志文件生成、保存目录结构及初始化参数的覆盖生效逻辑。
+  1. 编写运行环境健康自检脚本（Python 版本、依赖安装及环境变量校验）。
+  2. 构造一个包含 `Bash`、`Read` 工具的最小可用 `Agent`，体验 `launch_console` 终端交互。
+  3. 观察并记录控制台输出的流式打字机效果、工具调用触发及中断信号响应。
 
 ---
 
-## 第二章：统一模型抽象层与适配调度 (ModelWrapper)
+## 第二章：统一模型层与凭据管理体系 (Model & Credential)
 
-### 2.1 ModelWrapper 架构设计
-- **设计初衷**：屏蔽国内外各大模型供应商（OpenAI、通义千问、Anthropic、Gemini、Ollama 等）的请求结构差异、参数命名不一致以及流式返回格式差异。
-- **统一响应规范**：`ModelResponse` 对象结构（包含 `text`、`raw` 原始响应、`parsed` 结构化对象、`cost` 消耗计费）。
-- **调用协议**：统一支持同步 `__call__`、流式生成生成器与异步调度模式。
+### 2.1 为什么废弃旧版 ModelWrapper
+- **旧版缺陷**：字符串配置、结构异构、无法统一处理 Reasoning/Thinking 内容、流式 Token 统计不准、Prompt Cache 命中率无法感知。
+- **2.0 统一响应契约**：
+  - `ChatResponse`：统一返回 `content`、`usage`、`finish_reason` 与原生响应对象。
+  - `StructuredResponse`：大模型原生 JSON Schema 结构化输出支持。
+  - `ChatUsage`：细粒度计费指标（`input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_input_tokens`）。
+- **统一思考链标签处理**：无缝剥离并结构化保留 DeepSeek-R1、Qwen-Thinking、Claude Extended Thinking 等模型的 `<think>` 过程。
 
-### 2.2 多主流厂商模型接入配置
-- **通义千问 (DashScope)**：`dashscope_chat` 配置，支持 Qwen-Max、Qwen-Plus、Qwen-Turbo、Qwen-VL。
-- **OpenAI 兼容生态**：`openai_chat` 配置，对接 GPT-4o、DeepSeek-Chat、vLLM、Ollama 等任意兼容 OpenAI 接口标准的模型端点。
-- **开源本地大模型**：利用 `post_api_chat` 或 Ollama 协议，实现离线安全私有化模型接入。
+### 2.2 统一凭据管理 (`agentscope.credential`)
+- **凭据基类与工厂**：`CredentialBase` 与自动从环境变量/配置文件解析的凭据机制。
+- **主流凭据实现**：`DashScopeCredential`、`OpenAICredential`、`AnthropicCredential`、`GeminiCredential`、`DeepSeekCredential`、`MoonshotCredential` 等。
+- **多租户多凭据动态注入**：在多租户场景下按请求动态绑定各租户专属 API Key。
 
-### 2.3 `model_configs` 规范与动态路由
-- **JSON 配置文件体系**：通过独立的 `model_configs.json` 解耦硬编码凭证。
-- **多模型路由调度**：
-  - 主备切换 (Fallback)：高可用模型容灾配置。
-  - 复杂任务分配：为推理规划 Agent 分配强模型（如 Qwen-Max/GPT-4o），为摘要与简单审核分配轻模型（如 Qwen-Turbo/GPT-4o-mini）。
-- **超参动态控制**：动态注入 `temperature`、`top_p`、`max_tokens`、`frequency_penalty` 等参数。
+### 2.3 统一模型抽象与主流厂商接入
+- **模型基类**：`ChatModelBase`（同步与异步 API、流式生成生成器、Function Calling 格式化适配）。
+- **国内主流大模型接入**：
+  - 阿里通义千问：`DashScopeChatModel`（Qwen-Max、Qwen-Plus、Qwen-Turbo、Qwen3-VL 等）。
+  - 深度求索：`DeepSeekChatModel`（DeepSeek-V3、DeepSeek-R1 推理模型）。
+  - 月之暗面：`MoonshotChatModel`（Kimi 长上下文与多模态模型）。
+  - 火山引擎：`VolcengineChatModel`（方舟平台接入）。
+- **海外主流与本地开源模型**：
+  - OpenAI：`OpenAIChatModel`、`OpenAIResponseModel`（GPT-4o、o1、o3-mini 及 Responses API）。
+  - Anthropic：`AnthropicChatModel`（Claude 3.5 Sonnet、Claude 3.7 Sonnet 等）。
+  - Google Gemini：`GeminiChatModel`。
+  - 本地离线私有化：`OllamaChatModel`（Llama 3、Qwen 本地部署）。
 
-### 2.4 Prompt 格式化器 (Formatter) 核心机制
-- **MultiAgentFormatter 的职责**：多智能体群聊中，存在多个人名（Agent Name）交叉发言，如何将其平滑转译为标准 LLM 的 `system/user/assistant` 格式。
-- **内置格式化器对比**：
-  - `OpenAIMultiAgentFormatter`：将其他智能体的发言折叠为带名称标识的 User 消息或 Assistant 消息。
-  - `DashScopeChatFormatter`：针对通义千问 API 规范进行角色消息映射与清洗。
-- **自定义 Formatter 编写**：根据业务需求定制 Prompt 拼接模板与特殊 Token 过滤规则。
+### 2.4 模型高级能力
+- **ModelCard**：模型元数据卡片定义（上下文长度、多模态支持类型、Function Calling 支持度、定价计费率）。
+- **Prompt 缓存（Prompt Cache）**：Anthropic 缓存断点与 OpenAI Prompt Caching 的适配，降低 API 响应延时与 80%+ 调用成本。
+- **容灾 Fallback 与自动重试策略**：多模型备份链、API 速率限制（429）退避重试与自动故障转移。
 
-### 2.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter02_model/02_model_wrapper_lab.py`
+### 2.5 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter02_model/02_model_credential_lab.py`
 - **实践任务**：
-  1. 编写支持读取本地 `.env` 的 `model_configs.json` 配置装载器。
-  2. 实现主备模型自动 Fallback 机制（当主力模型限流或超时，自动切换备用模型）。
-  3. 对比标准单模型对话与多角色 MultiAgentFormatter 转换前后的真实 Prompt 变化。
+  1. 使用 `DashScopeChatModel` 与 `DeepSeekChatModel` 构建双模型热备实例。
+  2. 触发一次复杂数学证明任务，提取并分离模型思考过程（`ThinkingBlock`）与最终答案（`TextBlock`）。
+  3. 捕获并打印 `ChatUsage`，计算 Prompt Caching 命中前后的 Token 成本差异。
 
 ---
 
-## 第三章：核心通信基石——消息系统与状态载体 (Message System)
+## 第三章：块化消息体系与类型化事件总线 (Message Blocks & Event System)
 
-### 3.1 消息核心类：`Msg` 属性与生命周期
-- **标准属性矩阵**：
-  - `name`：发言者身份标识（智能体名或用户名）。
-  - `content`：消息核心载荷（纯文本、多模态图文、结构化字典）。
-  - `role`：角色分类（`system`、`user`、`assistant`）。
-  - `url`：支持外链、本地文件路径或资源 URI（用于多模态流转）。
-  - `metadata`：业务扩展元数据（时间戳、任务 ID、Token 计数、中间状态标签）。
-- **消息不可变性与深拷贝防御**：防止多智能体并发消费时产生数据竞态修改。
+### 3.1 块化内容模型 (`ContentBlock`)
+- **设计哲学**：告别纯文本拼接！现代大模型是一套融合多模态文本、思维链、工具调用和多媒体结果的复杂流。
+- **核心 Block 类型体系**：
+  - `TextBlock`：常规自然语言回复内容。
+  - `ThinkingBlock`：大模型深度思考/推理链内容（独立字段存储，界面可折叠渲染）。
+  - `ToolCallBlock`：智能体发起的工具调用声明（包含 `id`、`name`、`arguments`、`state`）。
+  - `ToolResultBlock`：外部环境执行工具后的反馈结果（包含状态 `ToolResultState`、文本输出或多模态输出）。
+  - `DataBlock`：多模态载荷，支持 Base64 源 (`Base64Source`) 与网络链接 (`URLSource`)。
+  - `HintBlock`：系统注入的提示与中间状态注入。
 
-### 3.2 结构化消息与多模态数据流通
-- **强类型数据交换**：将 Pydantic BaseModel 序列化进 `Msg.content`，规范下游智能体的解析逻辑。
-- **多模态消息处理**：
-  - 图像接入：支持 Base64、本地绝对路径与 HTTP URL 自动打包。
-  - 文件与音频消息：通过 `url` 与 `metadata` 传递二进制上下文与 MIME 类型。
+### 3.2 角色化消息体系 (`agentscope.message`)
+- **消息基类 `Msg`**：承载消息发送方、角色与 `List[ContentBlock]` 的结构化实体。
+- **强类型角色消息**：
+  - `UserMsg`：终端用户输入与多模态指令。
+  - `AssistantMsg`：智能体输出（包含 Thinking、Text 及 ToolCall）。
+  - `SystemMsg`：系统提示词与环境指令。
+- **消息序列化、脱敏与防篡改**：支持将完整 Block 序列转化为可序列化字典，支持持久化审计。
 
-### 3.3 消息的序列表现、持久化与还原
-- **序列化与反序列化**：`to_dict()` 与 `from_dict()` 的标准化规范。
-- **会话持久化**：将对话流以 JSON Lines 格式原子化追加写入本地磁盘或数据库。
-- **断点重放 (Replay)**：从历史消息列表重建 Agent 的记忆栈。
+### 3.3 统一事件总线 (`agentscope.event`)
+- **为什么从旧版 print 转变为事件总线**：解耦 Agent 推理内核与展示终端（Web 前端、移动端、IM 机器人、CLI Console）。
+- **生命周期事件矩阵**：
+  - 思考周期：`ReplyStartEvent`、`ReplyEndEvent`（含终止原因 `ReplyEndReason`）。
+  - 模型调用周期：`ModelCallStartEvent`、`ModelCallEndEvent`。
+  - 增量流式生成（Delta Events）：`TextBlockDeltaEvent`、`ThinkingBlockDeltaEvent`、`DataBlockDeltaEvent`。
+  - 工具生命周期：`ToolCallStartEvent`、`ToolCallDeltaEvent`、`ToolCallEndEvent`、`ToolResultStartEvent`、`ToolResultTextDeltaEvent`、`ToolResultEndEvent`。
+  - 交互与干预：`RequireUserConfirmEvent`、`UserConfirmResultEvent`、`UserInterruptEvent`、`ExceedMaxItersEvent`。
 
-### 3.4 异常消息处理与容错
-- **格式解析异常 (FormatError)**：下游 Agent 无法解析上游输出时的自动告警。
-- **空响应处理**：大模型触发安全拦截或返回空白时的补救机制。
-- **长文本截断与预算保护**：避免消息无限增长导致 Context Window 溢出。
-
-### 3.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter03_message/03_msg_system_lab.py`
+### 3.4 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter03_message/03_event_stream_lab.py`
 - **实践任务**：
-  1. 构造支持多模态输入（文本 + 图像本地路径）的标准 `Msg` 实体。
-  2. 实现自定义 Pydantic Schema 的结构化消息序列化与逆解析验证。
-  3. 编写安全消息过滤器：自动脱敏敏感词、限制超长 Payload 并持久化为 JSONL 文件。
+  1. 构造包含图文混合、思考块与工具调用的复合 `AssistantMsg`。
+  2. 实现一个自定义事件分发监听器（Subscriber），实时捕获 `ThinkingBlockDeltaEvent` 与 `ToolCallStartEvent`。
+  3. 模拟前端流式消费场景，以打字机方式动态分离渲染思考流与正式回复。
 
 ---
 
-## 第四章：智能体核心抽象与内置角色剖析 (AgentBase & Built-ins)
+## 第四章：统一智能体基石与前沿角色 (Agent, Realtime & A2A)
 
-### 4.1 智能体基类：`AgentBase`
-- **Actor 核心契约**：
-  - `reply(x: Optional[Union[Msg, Sequence[Msg]]] = None) -> Msg`：智能体最核心的处理函数，输入上游消息，产生自身响应。
-  - `observe(x: Union[Msg, Sequence[Msg]]) -> None`：单向观察外部广播消息并存入记忆，但不触发思考和回复。
-  - `speak(x: Msg) -> None`：向控制台或 Studio 广播当前智能体的生成内容。
-- **内部状态机**：记忆栈、当前运行轮次、关联模型配置、关联工具集。
+### 4.1 统一核心智能体：`Agent`
+- **废弃 1.x 冗杂子类的原因**：旧版拆分 `DialogAgent`、`DictDialogAgent`、`UserAgent`、`ReActAgent`，导致职责碎片化且无法兼得功能。2.0 将 ReAct 推理-行动循环直接内建为 `Agent` 核心能力。
+- **核心交互双契约**：
+  - **非流式入口**：
+    ```python
+    async def reply(
+        x: Optional[Union[Msg, Sequence[Msg], str]] = None
+    ) -> Msg
+    ```
+  - **事件流式入口（基石）**：
+    ```python
+    async def reply_stream(
+        x: Optional[Union[Msg, Sequence[Msg], str]] = None
+    ) -> AsyncIterator[AgentEvent]
+    ```
+    *注：`reply_stream` 是驱动前端打字机渲染、思考链分离展示、实时工具进度以及敏感操作挂起确认（`RequireUserConfirmEvent`）的核心动力源。*
+- **内部双循环状态机**：
+  - Reasoning 阶段：输入上下文 -> 调用模型 -> 判定输出（直接回复文本或发起工具调用）。
+  - Acting 阶段：校验工具权限 -> 分发工具执行 -> 收集 `ToolResponse` -> 反哺记忆进入下一轮迭代。
+- **安全与控制参数**：最大迭代轮次保护（`max_iters`）、超时控制与优雅中断处理。
 
-### 4.2 内置核心角色精讲
-- **`DialogAgent`（自主对话智能体）**：
-  - 核心逻辑：获取输入 -> 更新记忆 -> 调用模型生成 -> 存储自身输出 -> 返回结果。
-  - `sys_prompt` 系统提示词的动态渲染与角色性格塑造。
-- **`UserAgent`（人机交互枢纽）**：
-  - 控制台交互接管（CLI Input）。
-  - 支持超时自动兜底与外部 Web 前端输入注入。
-- **`DictDialogAgent`（结构化输出提取者）**：
-  - 强制大模型以 JSON 格式回复指定 Schema，内置语法解析与自愈修正（Self-healing Retry）。
+### 4.2 细粒度智能体配置体系
+- **`ModelConfig`**：关联大模型、温度、超参数与 Token 上限。
+- **`ReActConfig`**：控制思考策略、工具执行模式（顺序执行 vs 批量并发执行）、结构化输出 Schema 绑定。
+- **`ContextConfig`**：上下文窗口大小、历史消息滑动策略与压缩阈值。
+- **`InjectionConfig`**：外部系统提示词与元数据动态注入配置。
 
-### 4.3 自定义 Agent 扩展指南
-- **继承 `AgentBase` 的标准范式**：
-  - 重写 `__init__`：注册特定记忆组件、工具包和定制 Prompt。
-  - 重写 `reply`：实现定制化的前置处理（Pre-processing）、多步推理（CoT）与后置校验（Post-processing）。
-- **状态持久化与状态恢复**：实现 `dump_state()` 与 `load_state()` 接口。
+### 4.3 全双工实时语音智能体：`RealtimeAgent`
+- **实时语音交互前沿**：支持端到端 Speech-to-Speech（语音进语音出），低至几百毫秒延迟。
+- **后端模型支持**：DashScope Qwen-Audio、OpenAI Realtime API、Gemini Live。
+- **核心组件**：
+  - `TurnAggregator`：对话轮次聚合与静音检测。
+  - `TurnMetrics`：音频流吞吐与首包延迟监控。
+  - 本地音频传输（Local Transport）与前端 WebRTC/WebSocket 桥接。
 
-### 4.4 智能体交互机制与控制反转
-- **函数式调用模式**：`agent(msg)` 等价于调用 `agent.reply(msg)`。
-- **消息过滤与隐私可见性控制**：控制哪些消息能被智能体 `observe`，哪些消息对特定智能体不可见（私聊与隐藏信息）。
+### 4.4 跨智能体互通协议：`A2AAgent`
+- **A2A (Agent-to-Agent) 通信标准**：脱离单体进程与特定框架，遵循标准协议与任意远程 Agent 协作。
+- **`A2AAgent` 的职责**：
+  - 协议序列化与 RPC/HTTP 远程调用封装。
+  - 状态同步、心跳维系与能力协商（Capability Discovery）。
 
-### 4.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter04_agent/04_custom_agents_lab.py`
+### 4.5 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter04_agent/04_unified_agent_lab.py`
 - **实践任务**：
-  1. 基于 `AgentBase` 构建一个“代码审查员 (CodeReviewAgent)”。
-  2. 使用 `DictDialogAgent` 实现结构化缺陷打分提取（包含文件名、行号、严重等级、修复建议）。
-  3. 实现带有中断确认的 `UserAgent`，形成人机协同代码复审交互回路。
+  1. 实例化现代 `Agent`，配置 `ReActConfig` 开启并发工具执行模式。
+  2. 使用 `reply_stream()` 编写流式事件监听驱动，实现终端流式打字与状态跟踪。
+  3. 模拟一次长耗时任务，在运行中发送中断信号并验证智能体的安全退出与状态保存。
 
 ---
 
-## 第五章：工作流编排与流水线语法糖 (Pipeline & Workflows)
+## 第五章：现代工具系统、MCP 与技能生态 (Toolkit, Builtins, MCP & Skills)
 
-### 5.1 工作流设计理念：Native Python vs Pipeline
-- **为什么需要 Pipeline**：虽然 Python 原生 `for/while/if` 足够灵活，但在需要将复杂业务流封装为复用组件时，Pipeline 提供了声明式的高内聚组织形式。
-- **Pipeline 核心接口**：继承自 `Operator`，统一实现可调用的 `__call__(msg)` 契约。
+### 5.1 现代工具体系：`Toolkit` & `ToolBase`
+- **废弃 `ServiceToolkit` / `ServiceResponse` 的原因**：旧版工具接口松散、缺乏生命周期拦截、无法原生对接 MCP、缺乏流式工具块（Chunks）支持。
+- **核心抽象**：
+  - `ToolBase`：所有工具的强类型抽象基类，定义 `name`、`description`、`parameters`。
+  - `ParamsBase`：基于 Pydantic 的入参声明与自动校验。
+  - `ToolResponse` 与 `ToolChunk`：支持工具执行结果的流式增量回传。
+  - `Toolkit`：智能体的工具箱管理器，负责工具注册、动态启用/禁用、Schema 导出与权限集成。
 
-### 5.2 串行执行编排：`SequentialPipeline`
-- **工作机制**：将一组 Agent 串联，上一个 Agent 的 `reply()` 输出自动作为下一个 Agent 的输入。
-- **面向对象写法与函数式写法**：
-  - 语法 A：`SequentialPipeline([agent_a, agent_b, agent_c])`
-  - 语法 B：`sequential_pipeline([agent_a, agent_b, agent_c], x)`
-- **异常捕获与管道短路 (Early Exit)**：当某一步骤返回终止标记时提前退出。
+### 5.2 开箱即用内置系统工具集 (`agentscope.tool._builtin`)
+- **系统与编码工具**：
+  - `Bash` / `PowerShell`：跨平台系统终端命令执行（内置危险命令白名单/黑名单校验）。
+  - `Read` / `Write` / `Edit`：文件级智能读写与局部精准编辑（类似 Claude 智能代码编辑）。
+  - `Glob` / `Grep`：高效文件检索与目录模式匹配。
+- **人机交互工具**：
+  - `AskUser`：在执行链路中主动向人类提问或索取关键参数，挂起等待人类回复。
+- **任务规划工具集**：
+  - `TaskCreate`、`TaskUpdate`、`TaskGet`、`TaskList`：智能体自主管理 TODO 任务清单，拆解长链路大任务。
 
-### 5.3 广播与分发编排：`FanoutPipeline`
-- **广播机制**：将同一份输入消息并发或批量分发给多个 Agent。
-- **聚合策略 (Aggregator)**：
-  - 投票汇总统聚（Voting）。
-  - 综合集成（Synthesizer Agent 对各方意见进行整合）。
+### 5.3 自定义工具与适配器体系
+- **Python 函数快速适配**：`FunctionTool` 将普通带有 Type Hints 和 Docstring 的 Python 函数自动转译为工具。
+- **工具分组治理**：`ToolGroup` 实现工具按模块分类、按权限动态授权与动态挂载。
 
-### 5.4 条件分支与循环控制流
-- **`IfElsePipeline`**：基于谓词函数（Predicate Callable）动态选择分支链路。
-- **`SwitchPipeline`**：多路分支路由器，结合分类 Agent 实现精准任务分派。
-- **`ForLoopPipeline` 与 `WhileLoopPipeline`**：实现固定轮次迭代或达到收敛条件前的循环重试（如持续修改代码直至 Lint 通过）。
+### 5.4 MCP (Model Context Protocol) 深度集成
+- **统一客户端**：`MCPClient` 与 `MCPTool` 适配器。
+- **生态接入**：
+  - 接入本地 MCP Server（stdio 协议管道）。
+  - 接入远程 MCP Server（SSE / HTTP 协议传输）。
+  - GitHub MCP Registry 一键发现与自动装载。
+- **高阶特性**：Docker 环境下的 MCP Header 运行时透传与有状态客户端自动重连。
 
-### 5.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter05_pipeline/05_pipeline_workflow_lab.py`
+### 5.5 技能系统 (`Skill` & Skill Hub)
+- **技能抽象与本地加载**：`Skill`、`SkillLoaderBase` 与 `LocalSkillLoader`。
+- **Hub 生态与应用集成 (`ClawSkillHub`)**：
+  - 对接 ClawHub 开源技能中心，支持智能体按 session 隔离选择与动态加载不同业务技能。
+  - 服务集成：直接作为 `create_app(skill_hubs=[ClawSkillHub(...)])` 插件注册，在 Web UI 的 `/hub` 界面支持一键检索与可视化装载。
+
+### 5.6 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter05_tool/05_toolkit_mcp_lab.py`
 - **实践任务**：
-  1. 搭建“需求分析 -> 架构设计 -> 代码生成 -> 单元测试”的四阶段 `SequentialPipeline`。
-  2. 实现一个基于 `IfElsePipeline` 的条件校验器（测试不通过则路由到“修复智能体”，通过则输出“发布消息”）。
-  3. 结合 `WhileLoopPipeline` 实现最大重试次数为 3 次的代码自我迭代优化环路。
+  1. 使用继承 `ToolBase` 的方式开发一个具有 Pydantic 参数校验的企业知识库查询工具。
+  2. 使用 `MCPClient` 接入一个标准 MCP Server（如 SQLite 或 GitHub MCP），并将获取的工具注入 `Toolkit`。
+  3. 结合 `TaskCreate` / `TaskUpdate` 工具，驱动智能体自主拆解多步骤任务并在终端呈现进展。
 
 ---
 
-## 第六章：群聊中枢与多智能体广播拓扑 (MsgHub & Multi-Agent)
+## 第六章：工作空间与安全沙箱执行隔离 (Workspace & Sandboxing)
 
-### 6.1 `MsgHub` 核心机理与通信中枢
-- **痛点**：点对点传递消息在多 Agent 场景下会导致 $O(N^2)$ 的复杂度，且容易漏传消息。
-- **上下文管理器机制**：`with msghub(participants=[...]) as hub:`。
-  - 进入上下文：自动将所有参与者加入监听列表。
-  - 会话中：任意 Agent 的 `reply()` 输出自动广播给其余所有成员的 `observe()` 接口。
-  - 退出上下文：释放广播频道，恢复各个 Agent 的独立状态。
-- **动态入群与退群**：`hub.add(new_agent)` 与 `hub.delete(exit_agent)`。
+### 6.1 为什么现代 Agent 必须引入 Workspace
+- **宿主机直连的致命风险**：恶意脚本注入、误删生产文件（`rm -rf /`）、敏感凭据泄露（`.env` 越权读取）。
+- **环境隔离的核心原则**：智能体执行的所有代码、文件读写、网络请求必须限定在受控沙箱内，智能体代码逻辑与执行环境彻底解耦。
 
-### 6.2 协同拓扑一：多方圆桌讨论 (Round-Robin & Moderated Discussion)
-- **自由发言与轮换发言模式**：通过简单的循环控制器实现发言轮换。
-- **主持人模式 (Moderator Pattern)**：由一个中控 Agent 决定下一轮由谁发言，何时达成共识并结束讨论。
+### 6.2 工作空间核心抽象：`WorkspaceBase` & `LocalWorkspace`
+- **工作空间基类**：`WorkspaceBase` 定义文件映射、命令执行驱动器、资源清理生命周期。
+- **`LocalWorkspace`**：限制在宿主机特定子目录下的轻量工作区（自动路径逃逸检查，禁止跨目录访问）。
 
-### 6.3 协同拓扑二：正反方辩论赛 (Debate Pattern)
-- **正方 vs 反方 vs 裁判**：
-  - 正反方互相对峙并监听对方观点。
-  - 裁判仅观察（Observe），在讨论结束后汇总陈词并判定胜负。
-- **隐藏信息与私密对话控制**：如何在公共群聊中临时开启“私密频道”。
+### 6.3 容器与系统级隔离工作空间
+- **`DockerWorkspace` / `DockerBackend`**：基于独立 Docker 容器的完整执行隔离，支持自定义镜像、资源限额（CPU/内存）与网络限制。
+- **沙箱内 MCP Gateway 穿透机制**：解决容器隔离与 MCP stdio 无法跨进程通信的痛点。在 Docker 沙箱内部自动拉起轻量 HTTP/SSE 桥接网关，实现容器内工具对宿主 Agent 的安全穿透暴露。
+- **`BubblewrapWorkspace` / `BubblewrapBackend`**：利用 Linux 内核命名空间（Namespace）的高效轻量沙箱，零秒级启动隔离环境。
+- **`AppleContainerWorkspace`**：针对 macOS 平台的安全容器隔离。
 
-### 6.4 协同拓扑三：狼人杀 (Werewolf) 游戏复杂推演
-- **上帝视角与裁判中控**：管理白天发言、投票出局与黑夜行动。
-- **非对称信息架构**：
-  - 狼人阵营：拥有独立的夜间子 `MsgHub` 进行内部密谋。
-  - 平民/神职阵营：仅能获取白天的公开 `MsgHub` 广播信息。
-- **角色欺骗与心理博弈建模**：如何通过 System Prompt 维持 Agent 的角色隐藏与自洽。
+### 6.4 云原生与远程沙箱集成
+- **`E2BWorkspace`**：接入 E2B 云端安全代码沙箱，按需拉起并销毁云端安全虚拟机。
+- **`DaytonaWorkspace` & `K8sWorkspace`**：面向企业私有集群的 Kubernetes 动态 Pod 与云开发环境编排。
+- **`OpenSandboxWorkspace`**：对接开源统一沙箱标准。
 
-### 6.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter06_msghub/06_msghub_debate_lab.py`
+### 6.5 大体积结果与工具卸载机制：`Offloader`
+- **Context Window 保护**：当工具输出数十兆日志或大型数据集时，框架自动将内容卸载至外部文件或对象存储。
+- **智能摘要与指针传递**：仅将数据存储 URI 或精简摘要传递给 LLM，规避上下文溢出与超额计费。
+
+### 6.6 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter06_workspace/06_sandbox_workspace_lab.py`
 - **实践任务**：
-  1. 编写包含主持人、正方专家、反方专家的 3 人智能体辩论系统。
-  2. 使用 `msghub` 实现自动发言广播与主持人动态指定发言权逻辑。
-  3. 构造子频道（Sub-hub）实现正方内部提前商讨策略的局部通信隔离。
+  1. 搭建一个基于 `LocalWorkspace` 的工作空间，验证恶意路径逃逸（如尝试读取 `../../.env`）的自动拦截。
+  2. 使用 `DockerWorkspace` 启动一个隔离容器，让智能体在容器中安装依赖、生成数据并执行 Python 分析脚本。
+  3. 模拟工具产生 10MB 文本输出，观察 `Offloader` 自动拦截并转换为磁盘快照引用的行为。
 
 ---
 
-## 第七章：工具生态与服务套件 (ServiceToolkit & Tool Calling)
+## 第七章：系统级安全权限与人机协同 (Permission System & HITL)
 
-### 7.1 工具系统架构：`ServiceToolkit` & `ServiceResponse`
-- **统一工具响应类 `ServiceResponse`**：
-  - `status`：执行状态枚举（`SUCCESS`、`FAILED`）。
-  - `content`：工具执行的真实结果数据。
-- **自动化 Schema 解析器**：自动解析 Python 函数的类型注解（Type Hints）与 Docstring（Google/Sphinx 风格），生成 LLM Function Calling 所需的 JSON Schema。
+### 7.1 AgentScope 2.0 三层安全防护体系
+- **第一层：工具审查**：入参格式审查与特定敏感参数静态检查。
+- **第二层：权限引擎 (Permission Engine)**：基于策略的动态判定与拦截。
+- **第三层：环境沙箱 (Workspace)**：即使穿透前两层，破坏面依然被严格限制在虚拟容器内。
 
-### 7.2 内置服务工具集 (Service Modules)
-- **代码执行服务**：`execute_python_code` 沙箱环境运行 Python 脚本。
-- **文件管理服务**：文本读写、JSON 文件操作、目录遍历与清理。
-- **网络与检索服务**：网页爬取（Web Page Fetching）、搜索引擎查询（Bing/Google/DuckDuckGo）。
-- **多媒体处理服务**：图片处理、文本转语音 (TTS)、语音转文本 (ASR)。
+### 7.2 权限控制引擎核心组件 (`agentscope.permission`)
+- **`PermissionEngine`**：权限判定总控中枢，智能体每次触发工具调用前必须经过引擎仲裁。
+- **`PermissionContext`**：当前调用的上下文环境（智能体身份、当前工作目录、操作目标、参数载荷）。
+- **`PermissionRule`**：安全策略规则配置（支持基于工具名、正则路径、命令关键字匹配）。
+- **`PermissionBehavior`（核心裁决动作枚举）**：
+  - `ALLOW`：直接放行，进入工具执行。
+  - `DENY`：直接拦截拒绝，阻断工具调用。
+  - `ASK`：挂起执行链路，触发 `RequireUserConfirmEvent` 等待人工审查确认。
+  - `PASSTHROUGH`：本规则不决断，透传给后续优先级规则裁决。
+- **`PermissionDecision`（裁决结果实体）**：
+  - 属性包含：`behavior: PermissionBehavior`、`message: str`、`decision_reason: str`。
+  - **`bypass_immune: bool`（防穿透底线机制）**：标记极高危操作（如格盘、删除根目录），即使在免审批模式下也严禁 bypass，强制拦截。
 
-### 7.3 自定义工具开发与注册全流程
-- **定义工具函数规范**：
-  - 强类型入参：`def search_database(query: str, limit: int = 5) -> ServiceResponse:`。
-  - 严格 Docstring 说明：参数含义、返回值格式与异常说明。
-- **工具集装配与绑定**：
-  - 实例化 `ServiceToolkit`。
-  - 使用 `toolkit.add(func)` 进行挂载。
-  - 获取生成的模型 Tools 参数传递给 Agent。
+### 7.3 完整的权限模式体系 (`PermissionMode`)
+AgentScope 2.0 提供针对不同运行阶段的五大权限模式：
+1. **`DEFAULT`（默认严格模式）**：只读操作自动放行，所有写文件、修改代码和系统命令触发 `ASK` 人机确认。
+2. **`ACCEPT_EDITS`（自动编辑模式）**：工作空间沙箱内的文件创建与编辑自动放行，系统终端命令仍然要求确认。
+3. **`EXPLORE`（只读探索模式）**：用于环境探查与代码审计，一切具有写行为的操作全部直接返回 `DENY`。
+4. **`BYPASS`（完全信任/自动化模式）**：适用于可信沙箱内的批量回归测试与自动流，跳过人工交互，但仍受 `bypass_immune=True` 底线规则约束。
+5. **`DONT_ASK`（无人值守后台模式）**：专为夜间离线批处理或非交互环境设计；凡遇到需要向人类发问 `ASK` 的敏感操作，一律自动降级转为 `DENY`，杜绝因无人响应导致进程永久死锁挂起。
 
-### 7.4 `ReActAgent` 核心实现原理
-- **思考-行动-观察循环 (Reason-Act-Observe Loop)**：
-  1. Thought：根据用户目标推演当前状态与下一步计划。
-  2. Action：决策是否调用工具，输出特定格式的函数调用指令。
-  3. Observation：框架自动执行工具，捕获 `ServiceResponse` 并反馈给 Agent。
-  4. Final Answer：达成目标后输出最终自然语言回复。
-- **死循环防护与最大步数限制 (Max Iterations)**：防止工具调用失控。
+### 7.4 人机协同 (HITL - Human-In-The-Loop) 机制
+- **`RequireUserConfirmEvent`**：当判定为 `ASK` 时，框架挂起 Agent 状态机，向外发出确认事件。
+- **交互通道与决策输入**：
+  - 终端控制台确认：CLI 弹出提示，接收操作者键盘 `[y/N/edit]` 指令。
+  - Web UI / 远程审批：通过 WebSocket 推送到管理看板或企业 IM（飞书/钉钉）完成人工审批打回或放行。
+- **修改后放行 (Edit-and-Run)**：允许人工在放行前修正大模型生成的危险参数（例如修改错误的 SQL 语句或 Bash 参数）。
 
-### 7.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter07_tools/07_react_tools_lab.py`
+### 7.5 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter07_permission/07_permission_hitl_lab.py`
 - **实践任务**：
-  1. 编写自定义计算器与模拟 SQL 数据库查询的 Python 工具函数。
-  2. 使用 `ServiceToolkit` 将其封装并注册给 `ReActAgent`。
-  3. 测试 ReActAgent 自主多步推理过程：解析复杂数学问题并执行 SQL 检索生成报表。
+  1. 配置自定义 `PermissionRule`：设置只读规则与针对高危命令的 `bypass_immune=True` 拦截规则。
+  2. 运行智能体尝试修改文件，捕获 `RequireUserConfirmEvent`，并在终端模拟人工审批交互与 Edit-and-Run 参数修改。
+  3. 对比测试 `DEFAULT`、`BYPASS` 与 `DONT_ASK` 三种模式下，同一高危任务的执行路径与安全阻断差异。
 
 ---
 
-## 第八章：记忆架构与跨会话状态沉淀 (Memory & Context Management)
+## 第八章：洋葱模型中间件栈与可观测性 (Composable Middleware Architecture)
 
-### 8.1 记忆系统设计哲学与分类
-- **短期记忆 (Short-term Memory)**：当前交互会话内的消息缓冲队列。
-- **工作记忆 (Working Memory)**：当前复杂任务推演中的变量、草稿纸与待办清单。
-- **长期记忆 (Long-term Memory)**：跨越会话周期的持久知识、用户画像与历史行为偏好。
+### 8.1 洋葱模型中间件设计哲学
+- **为什么需要中间件**：解耦核心逻辑。不要在 Agent 内部杂糅计费逻辑、追踪代码、记忆读写与审计逻辑。
+- **切面拦截体系 (`MiddlewareBase`)**：
+  - `on_reply_start` / `on_reply_end`：拦截单轮回复全生命周期。
+  - `on_reasoning_start` / `on_reasoning_end`：拦截大模型思考过程。
+  - `on_acting_start` / `on_acting_end`：拦截工具决策与执行环节。
+  - `on_model_call_start` / `on_model_call_end`：拦截底层大模型 API 调用（支持修改 Prompt 或重写输出）。
 
-### 8.2 内置记忆组件深度剖析
-- **`InMemoryMemory`**：轻量级内存双端队列，适用于临时单次会话。
-- **`TemporaryMemory`**：具备自动清理与快照机制的临时工作记忆。
-- **滑动窗口机制与 Token 预算裁剪**：当历史消息超过阈值时，自动截断早期消息或调用摘要模型生成 Summary 压缩记忆。
+### 8.2 核心内置中间件精讲
+- **预算与 Token 熔断：`ReplyBudgetControlMiddleware`**：
+  - 实时累计单会话或单请求消耗的 Token 数量与计费金额。
+  - 超过阈值时触发熔断保护，终止失控循环，向模型注入告警提示生成总结性回复。
+- **全链路可观测性：`TracingMiddleware`**：
+  - 基于 OpenTelemetry 标准输出 Trace 链路。
+  - 记录每个节点耗时、Prompt 原生 Payload、工具出入参与异常堆栈。
+- **语音生成中间件：`TTSMiddleware`**：
+  - 在大模型流式输出自然语言文本时，切面并发调用语音合成（如阿里 CosyVoice），将音频流无缝注入事件总线。
+- **工具级切面：`ToolMiddlewareBase`**：
+  - 工具调用前后专有切面，支持敏感入参自动脱敏、执行耗时埋点与返回数据校验。
 
-### 8.3 长期记忆与向量检索 (RAG 集成)
-- **知识库切分与 Embedding**：将外部文档或历史重要对话分块入库。
-- **外置存储扩展**：支持接入 Chroma、Qdrant、Milvus 等向量数据库。
-- **与第三方记忆引擎集成**：集成 Mem0 或自定义图记忆模型。
+### 8.3 自定义业务中间件开发规范
+- **开发三步法**：继承 `MiddlewareBase` -> 实现对应拦截方法 -> 挂载到 Agent 实例。
+- **中间件执行顺序与异常穿透**：洋葱从外到内前置执行，从内到外后置收敛。
 
-### 8.4 检索融合与上下文装配
-- **混合检索策略**：关键词检索 (BM25) + 语义向量检索 (Dense Retrieval)。
-- **Prompt 动态组装**：在 Agent 发起 `reply()` 前，将检索到的长期记忆作为注入上下文动态拼装进 System Prompt。
-
-### 8.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter08_memory/08_memory_rag_lab.py`
+### 8.4 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter08_middleware/08_middleware_onion_lab.py`
 - **实践任务**：
-  1. 实现一个带有滑动窗口限制（最大保留 5 条）的内存记忆队列。
-  2. 扩展带有持久化存储能力的 `FileMemory`，在 Agent 重启后恢复历史对话。
-  3. 实现基于本地向量索引检索用户画像的“个性化长期记忆 Agent”。
+  1. 编写自定义“敏感词脱敏与合规审计中间件”，拦截用户输入并自动替换敏感信息。
+  2. 挂载 `ReplyBudgetControlMiddleware`，设定 2000 tokens 预算上限，验证失控智能体被自动熔断阻断。
+  3. 配置 `TracingMiddleware`，将运行 Trace 导出并在终端控制台打印甘特图式的步骤耗时。
 
 ---
 
-## 第九章：分布式运行时与跨节点协同 (Distributed Multi-Agent & RPC)
+## 第九章：记忆体系、上下文自适应治理与原生 RAG (Memory, Context & RAG)
 
-### 9.1 分布式多智能体架构初衷
-- **单机瓶颈**：当场景涉及几十甚至上百个具有复杂计算任务（如多模态生成、复杂代码沙箱执行）的 Agent 时，单机内存与算力受限。
-- **异构环境**：不同 Agent 可能依赖不同的硬件平台（例如：某些智能体需要 GPU 运行本地轻量模型，某些智能体仅需 CPU 运行网络爬虫）。
+### 9.1 上下文膨胀痛点与自适应压缩机制
+- **长会话上下文困境**：多轮长对话导致 Attention 稀释、超出窗口上限或成本指数级飙升。
+- **智能体自主压缩 (Agent-driven Context Compression)**：
+  - 框架提供上下文压缩工具，智能体可自主感知当前剩余 Token 空间，并在必要时发起历史自我概括与折叠。
+- **工具结果紧凑化 (`compact`)**：
+  - 自动剥离已过期中间推理步骤的冗余工具输出，仅保留最终状态，保持上下文轻盈。
 
-### 9.2 AgentScope RPC 通信体系
-- **通信底座**：基于高效的 gRPC 异步通信协议。
-- **RPC 代理模式 (RPC Proxy)**：
-  - 本地保留轻量级客户端桩（Stub）。
-  - 远程服务器运行实际的 Agent 实例。
-  - 本地调用 `agent(msg)` 时透明发起 gRPC 请求，远程计算后返回响应。
+### 9.2 Agentic Memory 与持久化记忆中间件
+- **短期工作记忆 vs 长期认知记忆**：
+  - 工作记忆：当前任务上下文队列。
+  - 长期记忆：跨会话的用户偏好、知识库、历史经验。
+- **记忆中间件实现**：
+  - `AgenticMemoryMiddleware`：以自主 Agent 方式负责记忆的抽取、反思与沉淀。
+  - `Mem0Middleware`：集成开源 Mem0 记忆引擎，实现用户/智能体/会话三层画像存储。
+  - `ReMeMiddleware`：集成阿里巴巴自研持久化记忆模型。
 
-### 9.3 智能体分布式封装：`to_dist()` 与服务启动器
-- **一键转分布式**：调用 `agent.to_dist()` 实现本地智能体的远程代理化。
-- **服务启动器 `RpcAgentServerLauncher`**：
-  - 独立进程运行指定 Agent 服务。
-  - 监听指定 IP 和端口，提供状态心跳与容错重启。
+### 9.3 原生 RAG 模块架构 (`agentscope.rag`)
+- **彻底脱离第三方重型依赖**：AgentScope 2.0 内置自研端到端 RAG 引擎。
+- **文档解析矩阵 (`ParserBase`)**：
+  - 内置解析器：`TextParser`、`PDFParser`、`WordParser`、`ExcelParser`、`PPTParser`、`ImageParser`。
+  - 多模态文档结构化拆解：保留标题层级 (`Section`) 与表格排版。
+- **分块策略 (`ChunkerBase`)**：
+  - `ApproxTokenChunker`：基于 Token 精确计算的滑动窗口智能切分。
 
-### 9.4 分布式环境下的消息路由与广播
-- **跨节点 `MsgHub` 同步**：跨服务器智能体加入同一个广播 Hub 时，RPC 消息路由器的跨网络中转逻辑。
-- **分布式死锁预防与超时控制**：网络断连、机器宕机时的快速失败（Fail-fast）与优雅重连。
+### 9.4 向量检索与知识库管理 (`KnowledgeBase`)
+- **多向量存储适配 (`VectorStoreBase`)**：
+  - 本地轻量存储：`MilvusLiteStore`、`QdrantStore`。
+  - 企业级海量存储：`ElasticsearchStore`、`MongoDBStore`。
+- **高阶检索增强**：
+  - 多路混合召回（BM25 关键词检索 + Dense 向量检索）。
+  - LLM Rerank：使用重排大模型对初筛候选集进行高精度语义二次重排。
+- **`RAGMiddleware` 切面注入**：根据用户输入自动检索相关文档片段，动态注入到 Agent 的系统提示词中。
 
-### 9.5 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter09_distributed/09_rpc_cluster_lab.py`
+### 9.5 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter09_memory_rag/09_rag_and_memory_lab.py`
 - **实践任务**：
-  1. 编写独立运行在 Server 端的 `RpcAgentServerLauncher` 服务脚本。
-  2. 在 Client 端通过连接远程 RPC 端口获取代理 Agent。
-  3. 实现本地 Agent 与远程分布式 Agent 的无缝跨进程协同对话。
+  1. 使用 `PDFParser` 与 `ApproxTokenChunker` 对一份技术白皮书进行切分并写入 `MilvusLiteStore`。
+  2. 搭建带有 `RAGMiddleware` 的问答智能体，配置 LLM Rerank 优化检索准确率。
+  3. 集成 `Mem0Middleware`，模拟跨天两次会话，验证智能体成功记住用户个性化偏好。
 
 ---
 
-## 第十章：工程落地、可视化可观测性与安全沙箱 (Studio & Production)
+## 第十章：多智能体协同新范式 (Agent Team, SOP & GoalPipeline)
 
-### 10.1 AgentScope Studio 深度实战
-- **Studio 架构**：基于 Web 界面的轻量级可视化开发中心。
-- **安装与独立服务部署**：通过 `as_studio` 命令一键拉起前端看板。
-- **实时链路追踪 (Tracing)**：
-  - 实时查看各个 Agent 的思考耗时、Prompt 真实输入、大模型原生返回。
-  - 统计 Token 消耗量与请求计费监控。
+### 10.1 多体编排架构演变：从 MsgHub 到 Agent Team
+- **为什么旧版 `msghub` 与静态 Pipeline 不再适用**：现实业务协作不是僵硬的轮询广播，大模型需要自主决定“何时招募专家、派发什么任务、何时整合验收”。
+- **三大现代编排范式**：
+  - **动态团队 (Agent Team)**：自主派生与分发。
+  - **目标流水线 (`GoalPipeline`)**：以最终业务目标为锚点的端到端管道。
+  - **标准作业程序 (`SOPEngine`)**：阶段里程碑严格把控的流程驱动。
 
-### 10.2 智能调试与对话轨迹重放 (Replay)
-- **开发伴侣 "Friday" Agent**：Studio 内置的工程辅助助手，支持交互式代码调试与建议。
-- **执行回溯 (Replay)**：从本地 JSON 日志中加载历史会话，在 Web 界面完整复盘多智能体多轮协作的每一步推演。
+### 10.2 智能体团队 (Agent Team & Leader-Worker)
+- **Leader–Worker 协同拓扑**：
+  - Leader 智能体分析宏观目标，创建子任务并派生 Worker。
+  - 内置团队工具：子智能体调度、进度追踪与任务验收。
+- **子智能体模板：`SubAgentTemplate`**：
+  - 声明不同专业角色（如“前端工程师”、“安全审计员”、“架构师”）的独立 System Prompt、专有工具集与模型。
+  - Leader 按需动态拉起实例化子 Agent，任务完成后自动回收释放资源。
+- **团队工作空间共享**：多智能体共享同一沙箱存储，协同读写同一套代码工程。
 
-### 10.3 安全沙箱与防护体系 (Security & Sandbox)
-- **代码执行隔离**：基于 Docker 容器或轻量级隔离环境执行大模型生成的 Python 代码，杜绝恶意提权与宿主机文件篡改。
-- **MCP (Model Context Protocol) 适配与对接**：标准化接入 Anthropic 推出的 MCP 协议工具与数据源。
-- **输入输出防护栅栏 (Guardrails)**：防止 Prompt 注入攻击，敏感词过滤与合规审计。
+### 10.3 官方一等公民管道协议：`GoalPipeline`
+- **`PipelineProtocol` 契约**：AgentScope 2.0 现代流水线标准协议接口。
+- **`GoalPipeline` 双智能体闭环机制**：
+  - 核心包含 Executor（执行者）与 Verifier（验收者）双角色。
+  - 给定输入目标，智能体自主循环推进直至达成预期验收指标（Goal Achieved），支持跨阶段状态自动传递。
 
-### 10.4 质量评估与基准评测 (Agent Evaluation)
-- **OpenJudge 评测工具链**：多维度量化评估 Agent 在任务规划、工具调用准确率与对话一致性上的得分。
-- **回归测试集构建**：基于历史 Trace 录制生成自动化回归测试用例。
+### 10.4 标准作业程序引擎与状态机模式 (`agentscope.sop`)
+- **企业级流程管控理念**：对于要求零失误的严肃工业流程（如代码发布、财务结账），单纯自由推演不可控，需要里程碑强校验。
+- **SOP 核心抽象**：
+  - `SOP`：工作流静态里程碑定义。
+  - `SOPStep` / `SOPStepBase`：步骤逻辑及其需要达成的验证标准。
+  - `SOPEngine`：状态机推演引擎，调度对应角色执行并产出 `VerificationResult`。
+  - `SOPRunState` / `SOPStepRunState`：可脱机持久化存储的运行状态快照。
 
-### 10.5 生产部署与服务化 (AgentApp / FastAPI 整合)
-- **工程包装**：将 AgentScope 工作流封装为符合企业规范的 RESTful API / WebSocket / SSE 流式接口。
-- **多租户与会话池管理**：并发请求下的 Agent 实例池分配、状态隔离与垃圾回收。
-
-### 10.6 章节代码规划 (后续学习目标)
-- **目标文件**：`chapter10_production/10_studio_and_api_service.py`
+### 10.5 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter10_multiagent/10_agent_team_sop_lab.py`
 - **实践任务**：
-  1. 启动并连接 AgentScope Studio，推送全链路运行 Trace。
-  2. 基于 FastAPI 封装一套带有会话 ID（SessionID）路由的 AgentScope 接口。
-  3. 支持 Server-Sent Events (SSE) 流式打字机输出与前端接入规范。
+  1. 基于 `SubAgentTemplate` 构建一个技术研发团队（架构师 Leader、编码员 Worker、测试员 Worker）。
+  2. 运行 Leader 接收复杂需求，动态派发编写代码与编写单测任务给 Worker，并在共享工作空间中协同调试。
+  3. 使用 `GoalPipeline` 或 `SOPEngine` 搭建一个包含“需求评审 -> 代码实现 -> 静态检查 -> 单测覆盖”四阶段的工业级闭环流程。
+
+---
+
+## 第十一章：企业级智能体服务与生产部署 (Agent Service, Channels & Web UI)
+
+### 11.1 原生智能体服务架构 (`agentscope.app`)
+- **整合原 `agentscope-runtime` 的成果**：无须额外部署外部网关，AgentScope 2.0 原生自带高性能 FastAPI 服务工厂 `create_app`。
+- **高并发与多租户 (Multi-Tenancy)**：
+  - 组织（Org）与团队（Group）租户隔离。
+  - 用户鉴权、动态 API Key 校验与并发配额控制。
+- **多会话隔离 (Multi-Session)**：单用户支持建立多个独立对话会话（Session），状态和上下文完全隔离。
+
+### 11.2 会话状态持久化与恢复
+- **存储后端适配**：支持 SQLite（本地开发）、PostgreSQL / MySQL（生产环境关系型存储）及 Redis / MongoDB。
+- **断点恢复机制**：服务重启或 Pod 漂移时，自动从持久化存储中反序列化恢复 Agent 内部状态机与历史消息栈。
+
+### 11.3 长耗时工具后台卸载与异步唤醒 (`bg_tool`)
+- **解决长耗时工具阻塞 HTTP 连接的痛点**：如代码编译、大规模数据分析、网络深搜可能耗时数分钟。
+- **执行与唤醒机制**：
+  - 智能体发起工具调用时标记转入后台（`_background_task_manager`）。
+  - HTTP 请求立即向用户返回中间状态。
+  - 任务在后台工作线程或 Celery/K8s 容器中异步执行。
+  - 执行完成后自动将智能体从挂起状态唤醒，恢复后续对话并主动向用户推送结果。
+
+### 11.4 多平台即时通讯渠道集成 (`agentscope.app` 消息渠道)
+- **开箱即用渠道适配器**：
+  - **飞书 (Feishu / Lark)**：企业级事件订阅、卡片消息交互、富文本流式打字机。
+  - **钉钉 (DingTalk)**：单聊/群聊机器人接入、流式 Markdown 卡片。
+  - **Discord**：国际化社区机器人集成。
+- **自定义渠道开发**：统一的 Channel Webhook 协议，轻松对接企业自研 OA 或客服系统。
+
+### 11.5 可视化交互：Web UI 与 Console 双模调试
+- **终端交互 (`agentscope.console` / `agentscope.tui`)**：
+  - `launch_console` 提供轻量交互，具备富文本高亮、工具调用折叠、状态指标展示。
+- **生产级 Web UI (`examples/web_ui`)**：
+  - 基于现代前端框架构建，开箱即用支持多会话切换、实时 Thinking 展开/折叠、多模态附件上传、人工审批授权弹窗。
+
+### 11.6 章节实践蓝图 (实战任务)
+- **目标文件**：`chapter11_service/11_production_service_lab.py`
+- **实践任务**：
+  1. 使用 `create_app()` 启动包含 SQLite 会话存储的 FastAPI 智能体服务。
+  2. 模拟前端通过 SSE (Server-Sent Events) 接入服务，接收流式 Thinking 与 Text 数据。
+  3. 配置一个耗时 10 秒的后台工具，验证后台任务卸载、HTTP 连接立即返回及完成后的异步唤醒通知。
 
 ---
 
 ## 🎯 学习与实践路线建议表 (Roadmap)
 
-| 阶段 | 章节划分 | 核心掌握能力 | 预计难度 | 练习目标 |
+| 阶段 | 章节划分 | 核心掌握能力 | 预计难度 | 阶段产出目标 |
 | :--- | :--- | :--- | :--- | :--- |
-| **阶段一：基础上手** | 第 01 - 03 章 | 架构哲学、全局初始化、ModelWrapper 统一模型适配、Msg 结构化消息流 | ⭐⭐ | 跑通首个 AgentScope 运行环境，掌握自定义消息收发与模型路由 |
-| **阶段二：单体与流程** | 第 04 - 05 章 | AgentBase 生命周期、内置角色、SequentialPipeline 与条件循环工作流 | ⭐⭐⭐ | 熟练实现单智能体定制，构建多阶段代码审查与自动化迭代流水线 |
-| **阶段三：多体协同** | 第 06 - 07 章 | MsgHub 广播中枢、圆桌辩论/狼人杀非对称信息拓扑、ServiceToolkit、ReActAgent | ⭐⭐⭐⭐ | 掌握多角色群聊广播中枢机制，集成外部代码执行与工具调用链路 |
-| **阶段四：高阶能力** | 第 08 - 09 章 | 短期/长期/向量记忆集成、上下文裁剪、gRPC 跨节点分布式部署、RPC 代理 | ⭐⭐⭐⭐⭐ | 突破单机限制，构建跨会话持久化记忆与多机分布式智能体集群 |
-| **阶段五：生产落地** | 第 10 章 | Studio 可视化追踪、调试回放、安全沙箱、MCP 接入与 FastAPI 生产级封装 | ⭐⭐⭐⭐ | 掌握工业级 Agent 监控排错、安全防护与企业级 API 流式交付能力 |
+| **阶段一：基础与通信** | 第 01 - 03 章 | 2.0 设计哲学、`Agent` 极速起步、`ChatModelBase`、`Credential` 凭据、块化消息 (`ContentBlock`) 与类型化事件流 (`agentscope.event`) | ⭐⭐ | 掌握 2.0 去单例化编程范式，实现双模型热备与流式打字机事件监听 |
+| **阶段二：智能体与工具** | 第 04 - 05 章 | ReAct 统一状态机、`reply_stream` 流式契约、`RealtimeAgent` 全双工语音、`A2AAgent` 通信协议、`Toolkit`、系统内置工具、MCP 协议集成与技能管理 | ⭐⭐⭐ | 跑通可中断/恢复的自主 ReAct Agent，集成 GitHub MCP 工具与复杂任务清单管理 |
+| **阶段三：沙箱与安全治理** | 第 06 - 08 章 | `DockerWorkspace` / `Bubblewrap` 沙箱隔离、沙箱内 MCP Gateway、`Offloader` 结果卸载、`PermissionEngine` 细粒度规则与 5 大运行模式、HITL 人工确认、洋葱模型中间件栈与 Token 熔断 | ⭐⭐⭐⭐ | 筑牢生产级安全防线，搭建具备高危指令审批、安全沙箱执行与成本控制的健壮系统 |
+| **阶段四：记忆与多体编排** | 第 09 - 10 章 | 上下文自主压缩、Agentic 记忆持久化 (Mem0/ReMe)、原生多模态 RAG、LLM Rerank、Agent Team 团队协作、`SubAgentTemplate`、`GoalPipeline`、`SOPEngine` | ⭐⭐⭐⭐⭐ | 突破复杂业务边界，构建带长期记忆与企业私有知识库的 Leader-Worker 多角色研发团队 |
+| **阶段五：生产化服务落地** | 第 11 章 | 原生 FastAPI 智能体服务 (`create_app`)、多租户多会话持久化、后台任务卸载与唤醒 (`bg_tool`)、飞书/钉钉渠道接入与 Web UI 交付 | ⭐⭐⭐⭐⭐ | 具备企业级 AaaS 交付能力，将多智能体系统正式接入业务生产环境与即时通讯办公中枢 |
+
+---
+
+## ⚙️ 附录：本工程开发环境与依赖升级指引
+
+为了顺利开展 AgentScope 2.0 的学习与代码实践，请注意以下工程事项：
+
+1. **依赖升级指引**：
+   - 当前项目根目录 `pyproject.toml` 中的依赖设定建议更新为：
+     ```toml
+     agentscope = ">=2.0.0"
+     ```
+   - 在终端执行 `uv sync` 或 `uv pip install "agentscope>=2.0.0"` 升级至最新的 2.0+ 发行版。
+2. **章节目录落位规范**：
+   - 随堂练习与实验代码将按本文档规划的 11 章全新实验路径创建在 `notes/agentscope/` 相应子目录中（如 `chapter01_setup/`, `chapter02_model/`, ..., `chapter11_service/`）；
+   - 历史旧有的 1.x 遗留目录和笔记将被作为阶段性历史归档，全面由最新的 2.0 实验演练替代。
