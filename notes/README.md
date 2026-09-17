@@ -5,6 +5,7 @@
 ## 专题笔记专区
 
 - 🦜🔗 **[`langchain/`](langchain/README.md)**：LangChain 核心架构、LCEL 管道语法、Tool 调用与交互式 Notebook 实验
+- 🔭 **[`agentscope/`](agentscope/README.md)**：AgentScope 核心架构、消息驱动体系、MsgHub 广播拓扑、Pipeline 编排与分布式实战
 
 ## 规划结构建议
 
