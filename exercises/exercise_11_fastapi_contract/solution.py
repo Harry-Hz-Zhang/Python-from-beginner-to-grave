@@ -1,110 +1,92 @@
-import time
+from __future__ import annotations
+
 from uuid import uuid4
 
-from django.contrib.sites import middleware
-from fastapi import FastAPI, APIRouter, Request, Depends, HTTPException, Header
+from fastapi import FastAPI, Request
 from pydantic import BaseModel, field_validator
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session
-from starlette.responses import JSONResponse
 
-router = APIRouter(prefix="/user", tags=["user"])
 
 class EchoRequest(BaseModel):
+    """单条回显请求契约模型。
+    
+    【Pydantic v2 校验机制】：
+    使用 @field_validator("text") 类方法在请求到达路由前对字段进行拦截与清洗：
+    1. 去除字符串首尾的空白字符（空格、制表符、换行符）；
+    2. 若清理后为空字符串，抛出 ValueError，FastAPI 将自动捕获该异常并向客户端返回 422 Unprocessable Entity；
+    3. 校验通过后返回清洗后的字符串，供下游业务函数直接使用。
+    """
+
     text: str
 
     @field_validator("text")
     @classmethod
     def non_blank(cls, value: str) -> str:
-        value = str(value).strip()
-        if not value:
-            raise ValueError("text must not be empty")
-        return value
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("text cannot be blank")
+        return cleaned
 
 
-class EchoResponse(BaseModel):
+class EchoBatchRequest(BaseModel):
+    """批量回显请求契约模型。
+    
+    【批量数据一致性校验】：
+    1. 列表不能为空（len(items) > 0）；
+    2. 列表中不允许包含纯空白或空字符串项；
+    3. 逐项清理字符串首尾空白，返回清洗后的全新列表。
+    """
+
     items: list[str]
 
     @field_validator("items")
     @classmethod
     def valid_items(cls, value: list[str]) -> list[str]:
         if not value or any(not item.strip() for item in value):
-            raise ValueError("items cannot be empty")
+            raise ValueError("items cannot be empty or contain blank entries")
         return [item.strip() for item in value]
 
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./test.db"
-engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-async def router() -> APIRouter:
-    app = FastAPI()
+def create_app() -> FastAPI:
+    """应用工厂函数：创建并配置 FastAPI 应用实例。
+    
+    【企业级中间件与路由生命周期】：
+    1. 全链路追踪中间件（HTTP Middleware）：
+       在微服务或 Agent 网关中，每一个请求都必须具备全局唯一的 Request ID。
+       - 客户端传入了 `X-Request-ID` 时优先复用透传，便于跨服务链路追踪；
+       - 若客户端未传入或为空，服务端使用 `uuid4()` 动态生成；
+       - 执行 `await call_next(request)` 将控制权交付下游路由处理；
+       - 拿到下游响应后，在响应头中强制注入 `X-Request-ID`，确保调用方可追溯。
+    2. 核心路由定义：
+       - `POST /echo`：接收 EchoRequest，返回已清洗后的文本字典 `{"text": request.text}`；
+       - `POST /echo/batch`：接收 EchoBatchRequest，返回批量结果字典 `{"items": request.items}`；
+       - `GET /health`：健康检查接口，返回 `{"status": "ok"}`。
+    """
+    app = FastAPI(title="Agent Echo Service")
 
     @app.middleware("http")
-    async def monitor_and_trace_middleware(request: Request, call_next):
-        # 1.1 记录请求开始的时间戳
-        start_time = time.perf_counter()
-
-        # 1.2 处理全链路追踪 ID（如果客户端没传，就新生成一个）
-        request_id = request.headers.get("X-Request-ID") or str(uuid4())
-        print(f"[请求开始] {request.method} {request.url.path} | Request-ID: {request_id}")
-
-        # 1.3 前置安全拦截示例（例如：拦截恶意 IP 或特定路径）
-        client_ip = request.client.host if request.client else "unknown"
-        if client_ip == "192.168.1.999":  # 假定的黑名单 IP
-            return JSONResponse(status_code=403, content={"error": "IP is blocked"})
-
-        # ==================== 【2. 移交下游处理】 ====================
-        # 将请求交给下一个中间件或对应的路由函数执行
-        # 代码会在此处“等待”路由函数计算完毕
+    async def request_id_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """请求追踪中间件：透传或生成 X-Request-ID。"""
+        # 读取客户端请求头，去除空白，不存在则生成新 UUID
+        request_id = request.headers.get("X-Request-ID", "").strip() or str(uuid4())
         response = await call_next(request)
-
-        # ==================== 【3. 后置逻辑 (Post-processing)】 ====================
-        # 此时：路由函数已经执行完毕，拿到即将返回给客户端的 response 对象
-
-        # 3.1 计算本次请求的总耗时（秒）
-        process_time = time.perf_counter() - start_time
-
-        # 3.2 修改响应头（将追踪 ID 和耗时注入到 HTTP Headers 中传回给客户端）
+        # 将追踪标识回写到响应头中
         response.headers["X-Request-ID"] = request_id
-        response.headers["X-Process-Time"] = f"{process_time:.4f}s"
-
-        # 3.3 记录请求完成日志
-        print(f"[请求结束] 状态码: {response.status_code} | 耗时: {process_time:.4f}s")
-
-        # 3.4 将最终的响应返回给客户端
         return response
 
-    @app.get("/echo")
-    async def echo(request: Request) -> dict[str, str]:
-        ...
+    @app.post("/echo")
+    def echo(request: EchoRequest) -> dict[str, str]:
+        """单条文本清洗回显接口。"""
+        return {"text": request.text}
 
-    def get_db():
-        db = SessionLocal()  # 从连接池取出一个连接
-        try:
-            yield db  # 交付给路由函数使用
-        finally:
-            db.close()  # 请求结束，归还连接到连接池
+    @app.post("/echo/batch")
+    def echo_batch(request: EchoBatchRequest) -> dict[str, list[str]]:
+        """批量文本清洗回显接口。"""
+        return {"items": request.items}
 
-    # 3. 路由接口使用依赖注入
-    @app.get("/users")
-    def get_users(db: Session = Depends(get_db)):
-        return {"status": "success"}
-
-
-    def get_current_user(authorization: str = Header(...)) -> dict:
-        if not authorization.startswith("Bearer "):
-            raise HTTPException(status_code=401, detail="Invalid Token format")
-        token = authorization.split(" ")[1]
-        if token != "secret-token-123":
-            raise HTTPException(status_code=403, detail="Permission Denied")
-        return {"user_id": 1001, "role": "admin"}
-
-    # 路由只需声明依赖，即可直接拿到验证后的 user 对象
-    @app.get("/user/me")
-    def read_my_profile(current_user: dict = Depends(get_current_user)):
-        return {"msg": "Success", "user": current_user}
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        """探针健康检查接口。"""
+        return {"status": "ok"}
 
     return app
 
@@ -112,9 +94,37 @@ async def router() -> APIRouter:
 if __name__ == "__main__":
     from fastapi.testclient import TestClient
 
-    with TestClient(router()) as client:
-        response = client.post("/echo", json={"text": " hi "}, headers={"X-Request-ID": "demo"})
-        assert response.json() == {"text": "hi"} and response.headers["X-Request-ID"] == "demo"
-        assert client.post("/echo/batch", json={"items": [" a ", "b"]}).json() == {"items": ["a", "b"]}
-        assert client.post("/echo", json={"text": " "}).status_code == 422
+    # 模块自测断言（使用 TestClient 进行基于 ASGI 的同步内存测试，无需启动真实 uvicorn 端口）
+    app_instance = create_app()
+    with TestClient(app_instance) as client:
+        # 1. 正常单条回显与 Request ID 透传测试
+        resp = client.post("/echo", json={"text": "  hello agent  "}, headers={"X-Request-ID": "trace-101"})
+        assert resp.status_code == 200
+        assert resp.json() == {"text": "hello agent"}
+        assert resp.headers["X-Request-ID"] == "trace-101"
+
+        # 2. 单条回显生成默认 UUID 测试
+        resp_gen_id = client.post("/echo", json={"text": "test"})
+        assert resp_gen_id.status_code == 200
+        assert len(resp_gen_id.headers.get("X-Request-ID", "")) > 0
+
+        # 3. 单条空白文本 422 校验失败防御
+        resp_invalid = client.post("/echo", json={"text": "   "})
+        assert resp_invalid.status_code == 422
+
+        # 4. 批量回显测试
+        batch_resp = client.post("/echo/batch", json={"items": [" a ", " b\t", "c "]})
+        assert batch_resp.status_code == 200
+        assert batch_resp.json() == {"items": ["a", "b", "c"]}
+
+        # 5. 批量空列表与含空元素 422 防御
+        assert client.post("/echo/batch", json={"items": []}).status_code == 422
+        assert client.post("/echo/batch", json={"items": ["valid", "  "]}).status_code == 422
+
+        # 6. 健康检查路由
+        health_resp = client.get("/health")
+        assert health_resp.status_code == 200
+        assert health_resp.json() == {"status": "ok"}
+
+    print("Exercise 11 verified successfully!")
 

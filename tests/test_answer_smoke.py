@@ -9,8 +9,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
-
 from exercise_35_cli_logging_signals_answer import parse_args
 from exercise_36_jsonl_schema_migration_answer import (
     AgentEventV1,
@@ -30,6 +28,7 @@ from exercise_37_jwt_rbac_security_answer import (
 )
 from exercise_38_event_sourcing_audit_log_answer import DomainEvent, EventStore, PlanAggregate, to_audit_record
 from exercise_40_fastapi_websocket_session_answer import SessionHub, create_app
+from fastapi.testclient import TestClient
 
 
 def test_jsonl_v1_migrates_and_writes_atomically(tmp_path: Path) -> None:
